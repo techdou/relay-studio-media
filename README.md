@@ -2,9 +2,6 @@
 
 一个 Agent Skill，通过 [relay-studio](https://github.com/techdou/relay-studio) 反向代理的公开 API 调用 AI 图像与视频生成——覆盖模型能力发现、Seedream 生图/改图、Seedance 文生视频/图生视频/首尾帧/多模态参考、任务轮询与资产下载，并附带 Seedream/Seedance 提示词写作指南。
 
-当前版本：**1.1.0**（见 [CHANGELOG.md](CHANGELOG.md)）
-源码审计基准：`techdou/relay-studio` main 分支 commit `e5d51ee`（2026-08-17）
-
 ## 为什么需要这个 skill
 
 Relay Studio 有自己经过验证的 API 契约和部署相关的模型能力配置，直接照搬 OpenAI / Coze / 火山引擎的请求字段很容易猜错。这个 skill 基于对 relay-studio 源码的逐路由审计，让 Agent：
