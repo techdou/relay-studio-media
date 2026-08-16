@@ -3,7 +3,7 @@ name: relay-studio-media
 description: Query and invoke a Relay Studio reverse-proxy for AI image and video generation. Use when an agent needs to discover Relay Studio model capabilities; generate, edit, or reference images; run Seedance text-to-video, image-to-video, first/last-frame, or Seedance 2.0 multimodal video generation with reference video/audio URLs; control supported video audio generation; poll tasks; download generated assets; or write prompts for the Seedream/Seedance models exposed by techdou/relay-studio. Prefer this skill over guessing OpenAI, Coze, Seedream, or Seedance request fields because Relay Studio has its own validated API contract and deployment-specific model capabilities.
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.1.1"
   source_repository: "https://github.com/techdou/relay-studio"
   audited_branch: "main"
   audited_commit: "e5d51eeb99b7000b63f8993f561d7c6192795837"
@@ -46,6 +46,8 @@ For a Web/Supabase session instead:
 ```bash
 export RELAY_STUDIO_SESSION_TOKEN="..."
 ```
+
+Alternatively, copy `assets/.env.example` to `.env` in the skill root and fill in real values: the wrapper auto-loads `RELAY_STUDIO_*` entries from it at startup. Exported environment variables always take precedence over `.env` values.
 
 Never print keys, session tokens, auth headers, or full base64 media payloads.
 

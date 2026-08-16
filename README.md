@@ -40,6 +40,8 @@ export RELAY_STUDIO_API_KEY="irs_live_..."
 # export RELAY_STUDIO_SESSION_TOKEN="..."
 ```
 
+也可以免去每次 export：把 `assets/.env.example` 复制为 skill 根目录的 `.env` 填入真实值，封装脚本启动时会自动加载其中的 `RELAY_STUDIO_*` 变量。已 export 的环境变量优先于 `.env`。
+
 ## 快速开始
 
 ```bash

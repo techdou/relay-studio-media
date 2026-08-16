@@ -2,8 +2,8 @@
 """Agent-friendly Relay Studio media API wrapper.
 
 Python stdlib only. Emits JSON to stdout. On errors, emits JSON to stderr and
-returns a non-zero exit status. Secrets are read from environment variables and
-never included in output.
+returns a non-zero exit status. Secrets are read from environment variables
+(or an optional `.env` file beside the skill root) and never included in output.
 """
 
 from __future__ import annotations
@@ -22,6 +22,48 @@ import urllib.request
 import uuid
 from dataclasses import dataclass
 from typing import Any, Iterable
+
+
+def _parse_env_lines(lines: Iterable[str]) -> dict[str, str]:
+    """Parse dotenv-style lines, keeping only RELAY_STUDIO_* keys.
+
+    Supports blank lines, full-line `#` comments, and surrounding single or
+    double quotes around values. Inline trailing comments are not stripped.
+    """
+    parsed: dict[str, str] = {}
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip("'\"")
+        if key.startswith("RELAY_STUDIO_") and value:
+            parsed[key] = value
+    return parsed
+
+
+def _load_env_file(path: pathlib.Path | None = None) -> int:
+    """Populate unset RELAY_STUDIO_* env vars from a .env file.
+
+    Real environment variables win: an exported variable is never overridden.
+    A missing or unreadable file is not an error. Returns how many variables
+    were applied.
+    """
+    env_path = path if path is not None else pathlib.Path(__file__).resolve().parents[1] / ".env"
+    try:
+        text = env_path.read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    applied = 0
+    for key, value in _parse_env_lines(text.splitlines()).items():
+        if not os.environ.get(key):
+            os.environ[key] = value
+            applied += 1
+    return applied
+
+
+_load_env_file()
 
 
 class RelayError(RuntimeError):

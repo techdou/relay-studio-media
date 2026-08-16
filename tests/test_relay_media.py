@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -205,6 +206,61 @@ class RelayMediaTests(unittest.TestCase):
             upload_steps = data["steps"][:2]
             self.assertTrue(upload_steps[0]["multipart"]["file"].endswith("first.png"))
             self.assertTrue(upload_steps[1]["multipart"]["file"].endswith("last.png"))
+
+
+class EnvFileTests(unittest.TestCase):
+    def test_parse_strips_quotes_and_skips_comments(self):
+        parsed = relay_media._parse_env_lines(
+            [
+                "# comment",
+                "",
+                "RELAY_STUDIO_BASE_URL=https://host/api/v1",
+                "RELAY_STUDIO_API_KEY=\"irs_live_x\"",
+                "RELAY_STUDIO_SESSION_TOKEN='tok'",
+                "MALFORMED_LINE",
+                "OTHER_KEY=ignored",
+            ]
+        )
+        self.assertEqual(
+            parsed,
+            {
+                "RELAY_STUDIO_BASE_URL": "https://host/api/v1",
+                "RELAY_STUDIO_API_KEY": "irs_live_x",
+                "RELAY_STUDIO_SESSION_TOKEN": "tok",
+            },
+        )
+
+    def test_env_file_does_not_override_existing_vars(self):
+        with tempfile.TemporaryDirectory() as td:
+            env_path = pathlib.Path(td) / ".env"
+            env_path.write_text(
+                "RELAY_STUDIO_API_KEY=from_file\n"
+                "RELAY_STUDIO_SESSION_TOKEN=from_file\n",
+                encoding="utf-8",
+            )
+            old_key = os.environ.get("RELAY_STUDIO_API_KEY")
+            old_token = os.environ.get("RELAY_STUDIO_SESSION_TOKEN")
+            os.environ["RELAY_STUDIO_API_KEY"] = "from_env"
+            os.environ.pop("RELAY_STUDIO_SESSION_TOKEN", None)
+
+            def restore():
+                if old_key is None:
+                    os.environ.pop("RELAY_STUDIO_API_KEY", None)
+                else:
+                    os.environ["RELAY_STUDIO_API_KEY"] = old_key
+                if old_token is not None:
+                    os.environ["RELAY_STUDIO_SESSION_TOKEN"] = old_token
+
+            self.addCleanup(restore)
+
+            applied = relay_media._load_env_file(env_path)
+
+            self.assertEqual(applied, 1)
+            self.assertEqual(os.environ["RELAY_STUDIO_API_KEY"], "from_env")
+            self.assertEqual(os.environ.pop("RELAY_STUDIO_SESSION_TOKEN"), "from_file")
+
+    def test_missing_env_file_is_silent(self):
+        self.assertEqual(relay_media._load_env_file(pathlib.Path("no/such/.env")), 0)
 
 
 if __name__ == "__main__":

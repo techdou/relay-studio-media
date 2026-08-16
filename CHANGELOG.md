@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 - 2026-08-17
+
+- Added optional stdlib `.env` loading: copy `assets/.env.example` to the skill root as `.env` and `relay_media.py` auto-loads `RELAY_STUDIO_*` entries at startup. Exported environment variables take precedence; only `RELAY_STUDIO_*`-prefixed keys are read; a missing file is silently ignored.
+- Added 3 unit tests for `.env` parsing, environment precedence, and missing-file handling (9 -> 12 tests).
+- Updated SKILL.md / README.md configuration sections and `.env.example` usage notes.
+
 ## 1.1.0 - 2026-08-17
 
 - Synchronized from Relay Studio baseline `f222e8b` to audited head `e5d51ee` (13 upstream commits).
