@@ -31,50 +31,56 @@ git clone https://github.com/techdou/relay-studio-media.git ~/.agents/skills/rel
 
 ## 配置
 
-参考 `assets/.env.example`，通过环境变量注入凭证（避免密钥进入 shell 历史）：
+把 `assets/.env.example` 复制为 skill 根目录 `~/.agents/skills/relay-studio-media/.env` 并填入真实值（已 gitignore，封装脚本启动时自动加载）。如需临时覆盖，可通过当前会话环境变量注入（进程环境变量优先于 `.env`）：
 
+```powershell
+# Windows PowerShell
+$env:RELAY_STUDIO_BASE_URL="https://your-relay-host/api/v1"
+$env:RELAY_STUDIO_API_KEY="irs_live_..."
+# 或使用 Web/Supabase 会话：
+# $env:RELAY_STUDIO_SESSION_TOKEN="..."
+```
 ```bash
+# POSIX / Git Bash
 export RELAY_STUDIO_BASE_URL="https://your-relay-host/api/v1"
 export RELAY_STUDIO_API_KEY="irs_live_..."
 # 或使用 Web/Supabase 会话：
 # export RELAY_STUDIO_SESSION_TOKEN="..."
 ```
 
-也可以免去每次 export：把 `assets/.env.example` 复制为 skill 根目录的 `.env` 填入真实值，封装脚本启动时会自动加载其中的 `RELAY_STUDIO_*` 变量。已 export 的环境变量优先于 `.env`。
-
 ## 快速开始
 
 ```bash
 # 列出视频模型及能力（分辨率/比例/时长/参考支持）
-python3 scripts/relay_media.py models --type video
+python scripts/relay_media.py models --type video
 
 # 文生图（Seedream 5.0）
-python3 scripts/relay_media.py image-generate \
+python scripts/relay_media.py image-generate \
   --model image-pro \
   --prompt "一只橘猫坐在雨夜咖啡馆窗边，暖色室内灯与蓝色雨夜形成冷暖对比，电影感写实摄影" \
   --size 2K
 
 # 本地图编辑（保身份改服装）
-python3 scripts/relay_media.py image-edit \
+python scripts/relay_media.py image-edit \
   --model image-pro \
   --image ./source.png \
   --prompt "保留人物身份、姿态和构图，只把服装改为深蓝色羊毛大衣，保持真实摄影质感"
 
 # 文生视频（Seedance 1.5 Pro，含环境声控制）
-python3 scripts/relay_media.py video-text \
+python scripts/relay_media.py video-text \
   --model video-seedance-1.5-pro \
   --prompt "中景跟拍，一只金毛犬沿海边木栈道小跑，海风吹动毛发，夕阳逆光，电影写实风格；环境声为海浪和海风" \
   --resolution 720p --ratio 16:9 --duration 5 --generate-audio true
 
 # 首尾帧过渡（Seedance 2.0）
-python3 scripts/relay_media.py video-transition \
+python scripts/relay_media.py video-transition \
   --model video-seedance-2.0 \
   --first-frame ./start.png --last-frame ./end.png \
   --prompt "从首帧自然连续过渡到尾帧，人物向前走两步后坐下，保持身份、服装和场景一致，不切镜" \
   --duration 5
 
 # 查询异步任务
-python3 scripts/relay_media.py task <task-id>
+python scripts/relay_media.py task <task-id>
 ```
 
 完整命令集（`image-generate / image-edit / upload-reference / video-text / video-image / video-transition / video-assets / video-multimodal / task / models`）见 `SKILL.md`。
@@ -82,9 +88,9 @@ python3 scripts/relay_media.py task <task-id>
 ## 不花钱的验证方式
 
 ```bash
-python3 -m unittest discover -s tests -v          # 9 个离线单测
-python3 scripts/relay_media.py --dry-run models --type video
-python3 scripts/relay_media.py --dry-run video-text \
+python -m unittest discover -s tests -v          # 9 个离线单测
+python scripts/relay_media.py --dry-run models --type video
+python scripts/relay_media.py --dry-run video-text \
   --model video-seedance-1.5-pro --prompt "测试视频" --generate-audio false
 ```
 

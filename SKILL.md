@@ -34,20 +34,21 @@ Use `scripts/relay_media.py` for deterministic calls.
 
 ## Required environment
 
-Prefer environment variables so secrets do not enter shell history:
+- **Recommended**: store `RELAY_STUDIO_BASE_URL`, `RELAY_STUDIO_API_KEY` (or `RELAY_STUDIO_SESSION_TOKEN`) in `~/.agents/skills/relay-studio-media/.env` (see `assets/.env.example`), which the wrapper auto-loads at startup.
+- For temporary session overrides (process env takes precedence over `.env`):
 
+```powershell
+# Windows PowerShell
+$env:RELAY_STUDIO_BASE_URL="https://your-relay-host/api/v1"
+$env:RELAY_STUDIO_API_KEY="irs_live_..."
+```
 ```bash
+# POSIX / Git Bash
 export RELAY_STUDIO_BASE_URL="https://your-relay-host/api/v1"
 export RELAY_STUDIO_API_KEY="irs_live_..."
 ```
 
-For a Web/Supabase session instead:
-
-```bash
-export RELAY_STUDIO_SESSION_TOKEN="..."
-```
-
-Alternatively, copy `assets/.env.example` to `.env` in the skill root and fill in real values: the wrapper auto-loads `RELAY_STUDIO_*` entries from it at startup. Exported environment variables always take precedence over `.env` values.
+For a Web/Supabase session instead: set `RELAY_STUDIO_SESSION_TOKEN` in `.env` or `$env:RELAY_STUDIO_SESSION_TOKEN` / `export RELAY_STUDIO_SESSION_TOKEN`.
 
 Never print keys, session tokens, auth headers, or full base64 media payloads.
 
@@ -69,7 +70,7 @@ Never print keys, session tokens, auth headers, or full base64 media payloads.
 2. **Query models before choosing a model** unless the user gave an exact deployed Relay model code.
 
    ```bash
-   python3 scripts/relay_media.py models --type video
+   python scripts/relay_media.py models --type video
    ```
 
    API-key model listing now exposes `type`, text/image-to-video flags, supported resolutions/ratios/durations, reference-video/audio support, and defaults. Prefer these returned capabilities over hard-coded assumptions. **It still does not expose `supports_multiple_references`, so first+last-frame support cannot be proven from API-key `/models` alone.**
@@ -95,13 +96,13 @@ Never print keys, session tokens, auth headers, or full base64 media payloads.
 List video models/capabilities:
 
 ```bash
-python3 scripts/relay_media.py models --type video
+python scripts/relay_media.py models --type video
 ```
 
 Text to image:
 
 ```bash
-python3 scripts/relay_media.py image-generate \
+python scripts/relay_media.py image-generate \
   --model image-pro \
   --prompt "一只橘猫坐在雨夜咖啡馆窗边，暖色室内灯与蓝色雨夜形成冷暖对比，电影感写实摄影" \
   --size 2K
@@ -110,7 +111,7 @@ python3 scripts/relay_media.py image-generate \
 Local image edit:
 
 ```bash
-python3 scripts/relay_media.py image-edit \
+python scripts/relay_media.py image-edit \
   --model image-pro \
   --image ./source.png \
   --prompt "保留人物身份、姿态和构图，只把服装改为深蓝色羊毛大衣，保持真实摄影质感"
@@ -119,7 +120,7 @@ python3 scripts/relay_media.py image-edit \
 Seedance 1.5 Pro text-to-video with explicit audio:
 
 ```bash
-python3 scripts/relay_media.py video-text \
+python scripts/relay_media.py video-text \
   --model video-seedance-1.5-pro \
   --prompt "中景跟拍，一只金毛犬沿海边木栈道小跑，海风吹动毛发，夕阳逆光，动作自然连续，电影写实风格；环境声为海浪和海风" \
   --resolution 720p --ratio 16:9 --duration 5 --generate-audio true
@@ -128,7 +129,7 @@ python3 scripts/relay_media.py video-text \
 Image-to-video:
 
 ```bash
-python3 scripts/relay_media.py video-image \
+python scripts/relay_media.py video-image \
   --model video-seedance-1.5-pro \
   --image ./first-frame.png \
   --prompt "保持首帧人物外观和场景不变，人物缓慢转头看向镜头并轻轻微笑，镜头缓慢推进" \
@@ -138,7 +139,7 @@ python3 scripts/relay_media.py video-image \
 First/last-frame transition:
 
 ```bash
-python3 scripts/relay_media.py video-transition \
+python scripts/relay_media.py video-transition \
   --model video-seedance-2.0 \
   --first-frame ./start.png \
   --last-frame ./end.png \
@@ -149,7 +150,7 @@ python3 scripts/relay_media.py video-transition \
 Seedance 2.0 with reference video/audio URLs:
 
 ```bash
-python3 scripts/relay_media.py video-multimodal \
+python scripts/relay_media.py video-multimodal \
   --model video-seedance-2.0 \
   --prompt "以参考视频的运镜节奏为参考，以参考音频的节拍组织动作，生成同一产品的电影感广告镜头" \
   --reference-video-url "https://cdn.example.com/reference.mp4" \
@@ -160,7 +161,7 @@ python3 scripts/relay_media.py video-multimodal \
 Inspect a task:
 
 ```bash
-python3 scripts/relay_media.py task <task-id>
+python scripts/relay_media.py task <task-id>
 ```
 
 ## Public route constraints
