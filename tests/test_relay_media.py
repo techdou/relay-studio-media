@@ -1,4 +1,5 @@
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -6,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import call, patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "relay_media.py"
@@ -206,6 +209,121 @@ class RelayMediaTests(unittest.TestCase):
             upload_steps = data["steps"][:2]
             self.assertTrue(upload_steps[0]["multipart"]["file"].endswith("first.png"))
             self.assertTrue(upload_steps[1]["multipart"]["file"].endswith("last.png"))
+
+
+class VideoDeliveryTests(unittest.TestCase):
+    def run_video(self, assets, *, retries, use_output=True, body=b"mock video bytes", content_length=None,
+                  existing=None):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        output = pathlib.Path(root.name) / "result.mp4"
+        if existing is not None:
+            output.write_bytes(existing)
+        base = "https://relay.example.test"
+        asset_url = "https://cdn.example.test/video.mp4"
+        assets_url = base + "/api/v1/videos?task_id=task-test"
+        responses = iter(assets)
+        requests = []
+
+        class MockResponse(io.BytesIO):
+            headers = {"content-type": "application/json"}
+
+        def urlopen(req, *, timeout):
+            method_url = (req.get_method(), req.full_url)
+            requests.append(method_url)
+            if method_url == ("POST", base + "/api/v1/videos"):
+                data = {"task_id": "task-test"}
+            elif method_url == ("GET", base + "/api/v1/tasks/task-test"):
+                data = {"status": "succeeded"}
+            elif method_url == ("GET", assets_url):
+                data = next(responses)
+            elif method_url == ("GET", asset_url):
+                response = MockResponse(body)
+                if content_length is not None:
+                    response.headers = {"Content-Length": str(content_length)}
+                return response
+            else:
+                self.fail(f"unexpected mock HTTP request: {method_url}")
+            return MockResponse(json.dumps({"data": data, "request_id": "mock"}).encode())
+
+        argv = [str(SCRIPT), "--base-url", base, "video-text", "--model", "mock-model", "--prompt", "test",
+                "--asset-retries", str(retries)]
+        if use_output:
+            argv += ["--output", str(output)]
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (patch.object(sys, "argv", argv), patch.dict(os.environ, {"RELAY_STUDIO_API_KEY": "mock"}, clear=True),
+              patch.object(relay_media.urllib.request, "urlopen", side_effect=urlopen),
+              patch.object(relay_media.time, "sleep") as sleep, redirect_stdout(stdout), redirect_stderr(stderr)):
+            code = relay_media.main()
+        self.assertEqual(requests[:2], [("POST", base + "/api/v1/videos"), ("GET", base + "/api/v1/tasks/task-test")])
+        return code, stdout.getvalue(), stderr.getvalue(), requests[2:], sleep.call_args_list, output
+
+    def test_asset_eventually_appears_and_downloads(self):
+        url = "https://cdn.example.test/video.mp4"
+        code, stdout, stderr, requests, sleeps, output = self.run_video(
+            [[], {"items": [{"url": ""}, {"url": url}]}], retries=3, content_length=len(b"mock video bytes")
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        result = json.loads(stdout)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["task_id"], "task-test")
+        self.assertEqual(result["downloaded"], str(output.resolve()))
+        self.assertEqual(output.read_bytes(), b"mock video bytes")
+        self.assertEqual(requests, [("GET", "https://relay.example.test/api/v1/videos?task_id=task-test")] * 2 + [("GET", url)])
+        self.assertEqual(sleeps, [call(1.0)])
+
+    def test_empty_or_unusable_asset_never_reports_delivery_success(self):
+        for assets in ([], [{}, {"url": "https:///video.mp4"}, {"url": "file:///video.mp4"}, {"url": " "}]):
+            with self.subTest(assets=assets):
+                code, stdout, stderr, requests, sleeps, output = self.run_video([assets] * 3, retries=2)
+                self.assertEqual(code, 2)
+                self.assertEqual(stdout, "")
+                result = json.loads(stderr)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["task_id"], "task-test")
+                self.assertIn("usable HTTP(S) download URL after 3 checks", result["error"]["message"])
+                self.assertIn("/videos?task_id=task-test", result["error"]["message"])
+                self.assertEqual(requests, [("GET", "https://relay.example.test/api/v1/videos?task_id=task-test")] * 3)
+                self.assertEqual(sleeps, [call(1.0)] * 2)
+                self.assertFalse(output.exists())
+
+    def test_truncated_or_empty_download_never_reports_delivery_success(self):
+        assets = [[{"url": "https://cdn.example.test/video.mp4"}]]
+        for length, body, existing, message in (
+            (10, b"12345", None, "expected 10 bytes, got 5"),
+            (0, b"", b"previous result", "empty"),
+            (None, b"", None, "empty"),
+        ):
+            with self.subTest(length=length):
+                code, stdout, stderr, _, _, output = self.run_video(
+                    assets, retries=0, body=body, content_length=length, existing=existing
+                )
+                self.assertEqual(code, 2)
+                self.assertEqual(stdout, "")
+                result = json.loads(stderr)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["task_id"], "task-test")
+                self.assertIn(message, result["error"]["message"])
+                self.assertEqual(list(output.parent.iterdir()), [] if existing is None else [output])
+                if existing is not None:
+                    self.assertEqual(output.read_bytes(), existing)
+
+    def test_nonempty_download_without_content_length(self):
+        assets = [[{"url": "https://cdn.example.test/video.mp4"}]]
+        code, stdout, stderr, _, _, output = self.run_video(assets, retries=0)
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        self.assertTrue(json.loads(stdout)["ok"])
+        self.assertEqual(output.read_bytes(), b"mock video bytes")
+
+    def test_no_output_retains_single_asset_lookup(self):
+        code, stdout, stderr, requests, sleeps, _ = self.run_video([[]], retries=3, use_output=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        self.assertIsNone(json.loads(stdout)["downloaded"])
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(sleeps, [])
 
 
 class EnvFileTests(unittest.TestCase):

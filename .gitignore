@@ -12,6 +12,9 @@ secrets/
 *_rsa
 credentials*.json
 *service-account*.json
+*secret*.json
+*token*.json
+*cookies*.json
 .mcp.json
 mcp.json
 
@@ -20,6 +23,7 @@ mcp.json
 # ============================================================
 .claude/
 .zcode/
+.pi/
 .cursor/
 .vscode/
 .idea/
@@ -54,6 +58,10 @@ TODO.md
 *-private.md
 *.draft.md
 *.local.md
+*.bak
+*.bak-*
+archive/
+state/
 
 # ============================================================
 # 4) 运行产物与缓存

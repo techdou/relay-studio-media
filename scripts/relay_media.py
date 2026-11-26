@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
 import mimetypes
 import os
 import pathlib
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -67,10 +69,12 @@ _load_env_file()
 
 
 class RelayError(RuntimeError):
-    def __init__(self, message: str, *, status: int | None = None, body: Any = None):
+    def __init__(self, message: str, *, status: int | None = None, body: Any = None,
+                 task_id: str | None = None):
         super().__init__(message)
         self.status = status
         self.body = body
+        self.task_id = task_id
 
 
 @dataclass(frozen=True)
@@ -291,31 +295,63 @@ def wait_task(
     )
 
 
-def first_asset(payload: Any) -> dict[str, Any] | None:
+def asset_items(payload: Any) -> Iterable[dict[str, Any]]:
     data = unwrap_data(payload)
-    if isinstance(data, list):
-        return data[0] if data and isinstance(data[0], dict) else None
     if isinstance(data, dict):
-        # Defensive support for possible nested pagination shapes.
+        # Defensive support for nested pagination shapes.
         for key in ("items", "data", "assets"):
-            value = data.get(key)
-            if isinstance(value, list) and value and isinstance(value[0], dict):
-                return value[0]
-    return None
+            if isinstance(data.get(key), list) and data[key]:
+                data = data[key]
+                break
+    if isinstance(data, list):
+        yield from (item for item in data if isinstance(item, dict))
+
+
+def has_download_url(asset: dict[str, Any]) -> bool:
+    url = asset.get("url")
+    if not isinstance(url, str) or not url or any(c.isspace() or ord(c) < 32 for c in url):
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return (parsed.scheme in {"http", "https"} and bool(parsed.hostname)
+                and parsed.username is None and parsed.port != 0)
+    except ValueError:
+        return False
 
 
 def download_url(url: str, output: pathlib.Path, *, timeout: float = 180.0) -> pathlib.Path:
     output.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": "relay-studio-media-skill/1.1"})
+    partial = None
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, output.open("wb") as f:
-            while True:
-                chunk = resp.read(1024 * 1024)
-                if not chunk:
-                    break
-                f.write(chunk)
+        with urllib.request.urlopen(req, timeout=timeout) as resp, tempfile.NamedTemporaryFile(
+            mode="wb", dir=output.parent, prefix=".relay-", suffix=".part", delete=False
+        ) as f:
+            partial = pathlib.Path(f.name)
+            length = resp.headers.get("Content-Length")
+            try:
+                expected = int(length) if length is not None else None
+                if expected is not None and expected < 0:
+                    raise ValueError
+            except ValueError:
+                raise RelayError("Failed to download result: invalid Content-Length") from None
+
+            written = 0
+            while chunk := resp.read(1024 * 1024):
+                written += f.write(chunk)
+        if expected is not None and written < expected:
+            raise RelayError(f"Incomplete download: expected {expected} bytes, got {written}")
+        if written == 0:
+            raise RelayError("Failed to download result: empty response body")
+        partial.replace(output)
+        partial = None
     except urllib.error.URLError as exc:
         raise RelayError(f"Failed to download result: {exc.reason}") from None
+    except http.client.IncompleteRead:
+        raise RelayError("Incomplete download: connection ended before the body was complete") from None
+    finally:
+        if partial is not None:
+            partial.unlink(missing_ok=True)
     return output
 
 
@@ -459,6 +495,8 @@ def submit_video(
     operation: str,
     existing_asset_ids: list[str] | None = None,
 ) -> None:
+    if args.output is not None and not args.output.strip():
+        raise RelayError("--output requires a non-empty file path")
     prompt = get_prompt(args)
     steps: list[dict[str, Any]] = []
     for frame in local_frames:
@@ -495,7 +533,10 @@ def submit_video(
     steps.append({"method": "POST", "url": ep.v1 + "/videos", "json": body_template})
     if not args.no_wait:
         steps.append({"method": "GET", "url": ep.v1 + "/tasks/<task-id>", "repeat": "until terminal"})
-        steps.append({"method": "GET", "url": ep.v1 + "/videos?task_id=<task-id>"})
+        asset_step = {"method": "GET", "url": ep.v1 + "/videos?task_id=<task-id>"}
+        if args.output:
+            asset_step.update(max_attempts=1 + args.asset_retries, retry_interval_seconds=1)
+        steps.append(asset_step)
     if args.dry_run:
         dry_plan(operation, steps)
         return
@@ -548,13 +589,33 @@ def submit_video(
     if task.get("status") != "succeeded":
         raise RelayError(f"Video task ended with status {task.get('status')}", body={"task": task})
 
-    assets_payload = request(
-        "GET", ep.v1 + "/videos?" + urllib.parse.urlencode({"task_id": task_id}), timeout=args.http_timeout
-    )
-    asset = first_asset(assets_payload)
+    assets_url = ep.v1 + "/videos?" + urllib.parse.urlencode({"task_id": task_id})
+    max_attempts = 1 + args.asset_retries if args.output else 1
     downloaded: str | None = None
-    if args.output and asset and isinstance(asset.get("url"), str):
-        downloaded = str(download_url(asset["url"], pathlib.Path(args.output).expanduser().resolve()))
+    try:
+        for attempt in range(max_attempts):
+            assets_payload = request("GET", assets_url, timeout=args.http_timeout)
+            items = asset_items(assets_payload)
+            if not args.output:
+                asset = next(items, None)
+                break
+            asset = next((item for item in items if has_download_url(item)), None)
+            if asset is not None:
+                downloaded = str(download_url(
+                    asset["url"], pathlib.Path(args.output).expanduser().resolve(), timeout=args.http_timeout
+                ))
+                break
+            if attempt + 1 < max_attempts:
+                time.sleep(1.0)
+        else:
+            raise RelayError(f"No video asset with a usable HTTP(S) download URL after {max_attempts} checks")
+    except (RelayError, OSError) as exc:
+        reason = str(exc) if isinstance(exc, RelayError) else type(exc).__name__
+        raise RelayError(
+            f"Video task succeeded but delivery failed: {reason}. "
+            f"Resume by querying /videos?task_id={urllib.parse.quote(task_id, safe='')} (do not resubmit).",
+            status=getattr(exc, "status", None), task_id=task_id,
+        ) from None
 
     emit(
         {
@@ -655,10 +716,15 @@ def add_video_common(p: argparse.ArgumentParser) -> None:
         help="Provider-reachable http(s) reference audio URL; repeat up to 3 times (model capability dependent)",
     )
     p.add_argument("--idempotency-key")
-    p.add_argument("--no-wait", action="store_true", help="Return immediately after task submission")
+    delivery = p.add_mutually_exclusive_group()
+    delivery.add_argument("--no-wait", action="store_true", help="Return immediately after task submission")
+    delivery.add_argument("--output", help="Download final video to this path after success")
     p.add_argument("--poll-interval", type=float, default=3.0)
     p.add_argument("--wait-timeout", type=float, default=600.0)
-    p.add_argument("--output", help="Download final video to this path after success")
+    p.add_argument(
+        "--asset-retries", type=int, choices=range(11), default=3, metavar="0..10",
+        help="With --output, recheck for a usable download URL this many times (default 3, 1s apart)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -762,6 +828,8 @@ def main() -> int:
                 "body": redact_for_plan(exc.body),
             },
         }
+        if exc.task_id is not None:
+            payload["task_id"] = exc.task_id
         print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
         return 2
     except KeyboardInterrupt:

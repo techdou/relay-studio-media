@@ -85,10 +85,12 @@ python scripts/relay_media.py task <task-id>
 
 完整命令集（`image-generate / image-edit / upload-reference / video-text / video-image / video-transition / video-assets / video-multimodal / task / models`）见 `SKILL.md`。
 
+视频任务使用 `--output` 时，下载成功才返回成功，且不能与 `--no-wait` 并用。任务成功但下载失败时，保留 `task_id`，重新查询产物，不要重新提交付费生成请求。
+
 ## 不花钱的验证方式
 
 ```bash
-python -m unittest discover -s tests -v          # 9 个离线单测
+python -m unittest discover -s tests -v          # 离线单测
 python scripts/relay_media.py --dry-run models --type video
 python scripts/relay_media.py --dry-run video-text \
   --model video-seedance-1.5-pro --prompt "测试视频" --generate-audio false

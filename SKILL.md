@@ -87,9 +87,9 @@ Never print keys, session tokens, auth headers, or full base64 media payloads.
 
 5. **Use the wrapper script.** It emits JSON and validates the public Relay route contract before sending.
 
-6. **Video is asynchronous.** Unless `--no-wait` is requested, poll `/tasks/{task_id}` until terminal and then fetch `/videos?task_id=...`.
+6. **Video is asynchronous.** Unless `--no-wait` is requested, poll `/tasks/{task_id}` until terminal and then fetch `/videos?task_id=...`. With `--output`, the script rechecks for a usable download URL up to `--asset-retries` times (default 3, 1s apart), and requires a successful download. `--output` and `--no-wait` are mutually exclusive.
 
-7. **Return the actual asset URL/path, not only a task ID**, unless the user asked for submission only.
+7. **Return the actual asset URL/path, not only a task ID**, unless the user asked for submission only. If delivery fails after the task succeeds, the wrapper exits nonzero with `ok: false` and the `task_id`; retry the **GET** `/videos?task_id=...` lookup, not the paid generation request.
 
 ## Quick commands
 
