@@ -1,5 +1,20 @@
 # relay-studio-media
 
+<!-- techdou-show:begin -->
+
+![Relay Studio Media Skill — 按模型能力生成图片和视频](.github/readme/techdou-show.webp)
+
+先查询 Relay Studio 部署的模型能力，再按支持的输入生成或编辑图片，或提交视频生成任务。
+
+[查看图像和视频调用示例](references/examples.md)
+
+**可以这样问**
+
+> 先查 Relay Studio 哪些模型支持首尾帧，再用这两张图做一段过渡视频。
+
+<!-- techdou-show:end -->
+
+
 一个 Agent Skill，通过 [relay-studio](https://github.com/techdou/relay-studio) 反向代理的公开 API 调用 AI 图像与视频生成——覆盖模型能力发现、Seedream 生图/改图、Seedance 文生视频/图生视频/首尾帧/多模态参考、任务轮询与资产下载，并附带 Seedream/Seedance 提示词写作指南。
 
 ## 为什么需要这个 skill
