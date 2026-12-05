@@ -2,70 +2,47 @@
 
 <!-- techdou-show:begin -->
 
-![Relay Studio Media Skill — 按模型能力生成图片和视频](.github/readme/techdou-show.webp)
+[English](README.en.md)
 
-先查询 Relay Studio 部署的模型能力，再按支持的输入生成或编辑图片，或提交视频生成任务。
-
-[查看图像和视频调用示例](references/examples.md)
-
-**可以这样问**
-
-> 先查 Relay Studio 哪些模型支持首尾帧，再用这两张图做一段过渡视频。
+![Relay Studio Media Skill 项目配图](.github/readme/techdou-show.webp)
 
 <!-- techdou-show:end -->
 
-
-一个 Agent Skill，通过 [relay-studio](https://github.com/techdou/relay-studio) 反向代理的公开 API 调用 AI 图像与视频生成——覆盖模型能力发现、Seedream 生图/改图、Seedance 文生视频/图生视频/首尾帧/多模态参考、任务轮询与资产下载，并附带 Seedream/Seedance 提示词写作指南。
-
-## 为什么需要这个 skill
-
-Relay Studio 有自己经过验证的 API 契约和部署相关的模型能力配置，直接照搬 OpenAI / Coze / 火山引擎的请求字段很容易猜错。这个 skill 基于对 relay-studio 源码的逐路由审计，让 Agent：
-
-- 先查 `/models` 能力元数据（类型、分辨率、比例、时长、参考模态），再选模型，不硬编码假设；
-- 用确定性封装脚本 `scripts/relay_media.py` 发请求（纯 Python 标准库，无第三方依赖）；
-- 知道当前公开路由的真实约束与已知坑（见 `references/known-gaps.md`），比如 edit mask 只作参考、本地视频/音频暂无可用上传转 URL 路径；
-- 按 Seedream / Seedance 官方 prompt 指南写提示词（图像与视频分开成册）。
+通过自有的 [Relay Studio](https://github.com/techdou/relay-studio) 部署查询可用模型，再用 Seedream 生成或编辑图片，或用 Seedance 提交视频任务并取回产物。
 
 ## 安装
 
-把整个 `relay-studio-media` 目录放入你的 Agent Skills 目录（**不要只拷 SKILL.md**，本 skill 依赖 `scripts/` 与 `references/` 的渐进披露结构）：
+需要 Python 3.9 或更新版本。脚本只使用 Python 标准库，通过网络访问 Relay Studio。把整个目录放入 Agent 的技能目录，保留 [SKILL.md](SKILL.md)、[scripts/](scripts/) 和 [references/](references/)。Claude Code 可用 `~/.claude/skills/relay-studio-media/`。支持通用技能目录的客户端可用 `~/.agents/skills/relay-studio-media/`。
 
-```bash
-# Claude Code
-~/.claude/skills/relay-studio-media/
-
-# 通用跨 agent 目录（Codex / ZCode 等）
-~/.agents/skills/relay-studio-media/
-```
-
-或直接克隆：
-
-```bash
+~~~bash
 git clone https://github.com/techdou/relay-studio-media.git ~/.agents/skills/relay-studio-media
-```
+~~~
 
 ## 配置
 
-把 `assets/.env.example` 复制为 skill 根目录 `~/.agents/skills/relay-studio-media/.env` 并填入真实值（已 gitignore，封装脚本启动时自动加载）。如需临时覆盖，可通过当前会话环境变量注入（进程环境变量优先于 `.env`）：
+将 [assets/.env.example](assets/.env.example) 复制到技能根目录并命名为 `.env`。填写 API 地址和凭证，可选 API Key 或 Web/Supabase 会话。脚本启动时加载本地文件，当前进程环境变量优先。下面的配置值都是占位符。凭证留在本地。
 
-```powershell
-# Windows PowerShell
+~~~powershell
 $env:RELAY_STUDIO_BASE_URL="https://your-relay-host/api/v1"
-$env:RELAY_STUDIO_API_KEY="irs_live_..."
-# 或使用 Web/Supabase 会话：
-# $env:RELAY_STUDIO_SESSION_TOKEN="..."
-```
-```bash
-# POSIX / Git Bash
+$env:RELAY_STUDIO_API_KEY="YOUR_RELAY_API_KEY"
+# $env:RELAY_STUDIO_SESSION_TOKEN="YOUR_SESSION_TOKEN"
+~~~
+
+~~~bash
 export RELAY_STUDIO_BASE_URL="https://your-relay-host/api/v1"
-export RELAY_STUDIO_API_KEY="irs_live_..."
-# 或使用 Web/Supabase 会话：
-# export RELAY_STUDIO_SESSION_TOKEN="..."
-```
+export RELAY_STUDIO_API_KEY="YOUR_RELAY_API_KEY"
+# export RELAY_STUDIO_SESSION_TOKEN="YOUR_SESSION_TOKEN"
+~~~
+
+按操作分配权限。查询模型需要 `models:read`。图片和视频读写使用对应的 `images:read`、`images:write`、`videos:read` 和 `videos:write`，查询任务需要 `tasks:read`。上传本地首尾帧走图片上传路由，即便只生成视频也需要 `images:write`。详见 [API 契约](references/api-contract.md#1-base-url-and-authentication)。
 
 ## 快速开始
 
-```bash
+先查部署返回的模型类型、分辨率、比例、时长和参考素材支持，再选模型。下列模型代码是仓库种子配置的示例。使用 API Key 看到的模型列表中缺少首尾帧能力字段，这项能力需要结合服务端配置或实际响应确认。
+
+除本地干跑外，下列命令会访问 Relay Studio。生成、编辑和上传会向服务发送提示词或素材，生成任务可能计费。
+
+~~~bash
 # 列出视频模型及能力（分辨率/比例/时长/参考支持）
 python scripts/relay_media.py models --type video
 
@@ -96,49 +73,32 @@ python scripts/relay_media.py video-transition \
 
 # 查询异步任务
 python scripts/relay_media.py task <task-id>
-```
+~~~
 
-完整命令集（`image-generate / image-edit / upload-reference / video-text / video-image / video-transition / video-assets / video-multimodal / task / models`）见 `SKILL.md`。
+完整命令见 [SKILL.md](SKILL.md#quick-commands)，包含 `upload-reference`、`video-image`、`video-assets` 和 `video-multimodal`。
 
-视频任务使用 `--output` 时，下载成功才返回成功，且不能与 `--no-wait` 并用。任务成功但下载失败时，保留 `task_id`，重新查询产物，不要重新提交付费生成请求。
+## 调用限制与产物
 
-## 不花钱的验证方式
+- 图片编辑的蒙版只作为参考。模型支持的格式和参数可能比公共接口允许的范围更窄。
+- 视频模式由参考图数量决定。无图时生成文本视频，一张图作首帧，两张依次作首帧和尾帧。参考视频和音频使用服务商可访问的 HTTP(S) URL。目前公共接口的本地上传路径只接收图片。
+- 视频是异步任务。`--output` 要求成功下载产物，且不能与 `--no-wait` 一起用。任务成功但下载失败时，保留 `task_id` 并重新查询产物，避免重复提交生成任务。
+- 配置和模型信息可能与实际路由校验不一致，向服务端确认后再重试。字段和已知差异见[调用限制](references/known-gaps.md)。
 
-```bash
+## 离线验证
+
+~~~bash
 python -m unittest discover -s tests -v          # 离线单测
 python scripts/relay_media.py --dry-run models --type video
 python scripts/relay_media.py --dry-run video-text \
   --model video-seedance-1.5-pro --prompt "测试视频" --generate-audio false
-```
-
-## 目录结构
-
-```
-relay-studio-media/
-├── SKILL.md            # 触发规则、Agent 工作流与公开路由约束（skill 入口）
-├── README.md           # 本文件
-├── CHANGELOG.md        # 版本变更记录
-├── manifest.txt        # 包文件清单
-├── LICENSE             # MIT
-├── scripts/
-│   └── relay_media.py  # 确定性 API 封装（纯标准库，支持 --dry-run）
-├── references/         # 按需加载的功能文档
-│   ├── api-contract.md     # API 字段、鉴权、响应、scope
-│   ├── agent-routing.md    # Agent 操作/模型选择路由
-│   ├── prompt-image.md     # Seedream 图像提示词指南
-│   ├── prompt-video.md     # Seedance 视频提示词指南
-│   ├── known-gaps.md       # 上游已知不匹配与调用风险
-│   ├── examples.md         # curl / API 示例
-│   ├── source-map.md       # 上游源码审计地图（供重新审计）
-│   └── quality-review.md   # skill 质量标准
-├── assets/
-│   └── .env.example    # 环境变量模板（占位符）
-└── tests/
-    └── test_relay_media.py
-```
+~~~
 
 ## 上游与文档
 
-- 上游服务：[techdou/relay-studio](https://github.com/techdou/relay-studio)（本 skill 的 API 契约来源）
-- 审计方法与上游差异：`references/source-map.md`；当前调用风险：`references/known-gaps.md`
-- 版本历史：[CHANGELOG.md](CHANGELOG.md)
+- [上游 Relay Studio](https://github.com/techdou/relay-studio) 提供实际路由和部署模型。[源码审计地图](references/source-map.md)记录审计范围，实际调用以部署能力及路由契约为准。
+- [Agent 路由](references/agent-routing.md) · [图像提示词](references/prompt-image.md) · [视频提示词](references/prompt-video.md) · [API 示例](references/examples.md)
+- [质量审查](references/quality-review.md) · [包文件清单](manifest.txt) · [变更记录](CHANGELOG.md)
+
+## 许可证
+
+[MIT](LICENSE)。
